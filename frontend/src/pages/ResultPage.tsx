@@ -1,98 +1,68 @@
-import { Link, useLocation, Navigate } from "react-router-dom";
-import type { PredictionRequest, PredictionResponse } from "../types/prediction";
+import { useEffect, useState } from "react";
+import { Link, Navigate, useLocation } from "react-router-dom";
 
-interface ResultLocationState {
-  prediction: PredictionResponse;
-  inputs: PredictionRequest;
+function formatPrice(value: number): string {
+  if (value >= 1e7) return `₹ ${(value / 1e7).toFixed(2)} Cr`;
+  if (value >= 1e5) return `₹ ${(value / 1e5).toFixed(2)} Lac`;
+  return `₹ ${value.toLocaleString("en-IN")}`;
 }
 
-function formatInr(value: number): string {
-  if (value >= 1e7) {
-    return `₹ ${(value / 1e7).toFixed(2)} Cr`;
-  }
-  if (value >= 1e5) {
-    return `₹ ${(value / 1e5).toFixed(2)} Lac`;
-  }
-  return `₹ ${value.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
-}
+function useCountUp(target: number, duration = 900) {
+  const [value, setValue] = useState(0);
 
-function labelForLocation(loc: string): string {
-  if (loc === "other") return "Other / not listed";
-  return loc
-    .split("-")
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ");
+  useEffect(() => {
+    let raf: number;
+    const start = performance.now();
+
+    function tick(now: number) {
+      const progress = Math.min((now - start) / duration, 1);
+      const eased = 1 - Math.pow(1 - progress, 3); // ease-out cubic
+      setValue(target * eased);
+      if (progress < 1) raf = requestAnimationFrame(tick);
+    }
+
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [target, duration]);
+
+  return value;
 }
 
 export default function ResultPage() {
   const location = useLocation();
-  const state = location.state as ResultLocationState | null;
+  const price = (location.state as { price?: number } | null)?.price;
+  const animatedPrice = useCountUp(price ?? 0);
 
-  if (!state?.prediction) {
+  if (price === undefined) {
     return <Navigate to="/" replace />;
   }
 
-  const { prediction, inputs } = state;
-
   return (
-    <div className="result">
-      <p className="result__eyebrow">Valuation complete</p>
-
-      <div className="stamp" role="status">
-        <div className="stamp__ring">
-          <span className="stamp__label">Estimated value</span>
-          <span className="stamp__amount">{formatInr(prediction.predicted_price)}</span>
-          <span className="stamp__exact">
-            ₹{Math.round(prediction.predicted_price).toLocaleString("en-IN")}
-          </span>
+    <>
+      <header className="app-header">
+        <p className="eyebrow">النتيجة</p>
+        <h1>السعر المتوقع لعقارك</h1>
+      </header>
+      <main className="app-main">
+        <div className="card result-card">
+          <div className="result-badge">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
+              <path
+                d="M3 11.5 12 4l9 7.5M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9"
+                stroke="white"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </div>
+          <p className="label">السعر التقديري</p>
+          <p className="price">{formatPrice(animatedPrice)}</p>
+          <Link className="link-btn" to="/">
+            جرب تقدير تاني
+          </Link>
         </div>
-      </div>
-
-      <dl className="result__summary">
-        <div className="result__summary-row">
-          <dt>City</dt>
-          <dd>{labelForLocation(inputs.location)}</dd>
-        </div>
-        <div className="result__summary-row">
-          <dt>Carpet area</dt>
-          <dd>{inputs.carpet_area_sqft.toLocaleString("en-IN")} sqft</dd>
-        </div>
-        <div className="result__summary-row">
-          <dt>Floor</dt>
-          <dd>{inputs.floor_num === 0 ? "Ground" : inputs.floor_num === -1 ? "Basement" : inputs.floor_num}</dd>
-        </div>
-        <div className="result__summary-row">
-          <dt>Bathrooms / balconies</dt>
-          <dd>
-            {inputs.bathroom} / {inputs.balcony}
-          </dd>
-        </div>
-        <div className="result__summary-row">
-          <dt>Furnishing</dt>
-          <dd>{inputs.furnishing}</dd>
-        </div>
-        <div className="result__summary-row">
-          <dt>Transaction</dt>
-          <dd>{inputs.transaction}</dd>
-        </div>
-        <div className="result__summary-row">
-          <dt>Ownership</dt>
-          <dd>{inputs.ownership}</dd>
-        </div>
-        <div className="result__summary-row">
-          <dt>Facing</dt>
-          <dd>{inputs.facing}</dd>
-        </div>
-      </dl>
-
-      <p className="result__disclaimer">
-        This is a statistical estimate from a machine-learning model, not a
-        certified appraisal. Actual market value can differ.
-      </p>
-
-      <Link to="/" className="result__back">
-        ← Value another property
-      </Link>
-    </div>
+      </main>
+    </>
   );
 }

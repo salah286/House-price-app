@@ -1,306 +1,248 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import locations from "../locations.json";
-import { predictPrice, ApiError } from "../api/predictionClient";
-import type {
-  Facing,
-  Furnishing,
-  Ownership,
-  PredictionRequest,
-  Transaction,
-} from "../types/prediction";
-
-const FURNISHING_OPTIONS: Furnishing[] = [
-  "Unfurnished",
-  "Semi-Furnished",
-  "Furnished",
-];
-
-const TRANSACTION_OPTIONS: Transaction[] = [
-  "Resale",
-  "New Property",
-  "Rent/Lease",
-  "Other",
-];
-
-const OWNERSHIP_OPTIONS: Ownership[] = [
-  "Freehold",
-  "Co-operative Society",
-  "Power Of Attorney",
-  "Leasehold",
-];
-
-const FACING_OPTIONS: Facing[] = [
-  "East",
-  "West",
-  "North",
-  "South",
-  "North - East",
-  "North - West",
-  "South - East",
-  "South -West",
-];
-
-const LOCATION_LABELS: Record<string, string> = {
-  "new-delhi": "New Delhi",
-  "greater-noida": "Greater Noida",
-  other: "Other / not listed",
-};
-
-function labelForLocation(loc: string): string {
-  if (LOCATION_LABELS[loc]) return LOCATION_LABELS[loc];
-  return loc
-    .split("-")
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ");
-}
+import { fetchLocations, predictPrice } from "../api/predictionClient";
+import type { PredictionRequest } from "../types/prediction";
 
 type FormState = {
   location: string;
-  carpetArea: string;
-  floorNum: string;
+  carpet_area_sqft: string;
+  floor_num: string;
   bathroom: string;
   balcony: string;
-  furnishing: Furnishing;
-  transaction: Transaction;
-  ownership: Ownership;
-  facing: Facing;
+  car_parking: string;
+  furnishing: string;
+  transaction: string;
+  ownership: string;
+  facing: string;
 };
 
 const initialState: FormState = {
-  location: "bangalore",
-  carpetArea: "",
-  floorNum: "",
-  bathroom: "1",
-  balcony: "0",
-  furnishing: "Unfurnished",
+  location: "",
+  carpet_area_sqft: "",
+  floor_num: "",
+  bathroom: "",
+  balcony: "",
+  car_parking: "",
+  furnishing: "Semi-Furnished",
   transaction: "Resale",
   ownership: "Freehold",
   facing: "East",
 };
 
 export default function PredictionForm() {
-  const [form, setForm] = useState<FormState>(initialState);
-  const [errors, setErrors] = useState<Partial<Record<keyof FormState, string>>>({});
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const [form, setForm] = useState<FormState>(initialState);
+  const [locations, setLocations] = useState<string[]>([]);
+  const [errors, setErrors] = useState<Partial<Record<keyof FormState, string>>>({});
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
-  const sortedLocations = (locations as string[])
-    .filter((l) => l !== "other")
-    .sort((a, b) => labelForLocation(a).localeCompare(labelForLocation(b)));
+  useEffect(() => {
+    fetchLocations().then(setLocations);
+  }, []);
 
-  function update<K extends keyof FormState>(key: K, value: FormState[K]) {
+  function update<K extends keyof FormState>(key: K, value: string) {
     setForm((prev) => ({ ...prev, [key]: value }));
   }
 
   function validate(): boolean {
     const next: Partial<Record<keyof FormState, string>> = {};
 
-    const area = Number(form.carpetArea);
-    if (!form.carpetArea || Number.isNaN(area) || area <= 0) {
-      next.carpetArea = "Enter the carpet area in square feet (greater than 0).";
-    }
-
-    const floor = Number(form.floorNum);
-    if (form.floorNum === "" || Number.isNaN(floor) || !Number.isInteger(floor) || floor < -1) {
-      next.floorNum = "Enter a floor number. Use 0 for ground floor, -1 for basement.";
-    }
-
-    const bathroom = Number(form.bathroom);
-    if (form.bathroom === "" || Number.isNaN(bathroom) || bathroom < 0) {
-      next.bathroom = "Enter the number of bathrooms.";
-    }
-
-    const balcony = Number(form.balcony);
-    if (form.balcony === "" || Number.isNaN(balcony) || balcony < 0) {
-      next.balcony = "Enter the number of balconies (0 if none).";
-    }
+    if (!form.location.trim()) next.location = "اختار الموقع.";
+    if (!form.carpet_area_sqft || Number(form.carpet_area_sqft) <= 0)
+      next.carpet_area_sqft = "المساحة لازم تكون رقم أكبر من صفر.";
+    if (form.floor_num === "" || Number.isNaN(Number(form.floor_num)))
+      next.floor_num = "أدخل رقم الدور.";
+    if (form.bathroom === "" || Number(form.bathroom) < 0)
+      next.bathroom = "أدخل عدد الحمامات.";
+    if (form.balcony === "" || Number(form.balcony) < 0)
+      next.balcony = "أدخل عدد البلكونات.";
+    if (form.car_parking === "" || Number(form.car_parking) < 0)
+      next.car_parking = "أدخل عدد أماكن الجراج.";
 
     setErrors(next);
     return Object.keys(next).length === 0;
   }
 
-  async function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setSubmitError(null);
+    setApiError(null);
 
     if (!validate()) return;
 
     const payload: PredictionRequest = {
       location: form.location,
-      carpet_area_sqft: Number(form.carpetArea),
-      floor_num: Number(form.floorNum),
+      carpet_area_sqft: Number(form.carpet_area_sqft),
+      floor_num: Number(form.floor_num),
       bathroom: Number(form.bathroom),
       balcony: Number(form.balcony),
-      furnishing: form.furnishing,
-      transaction: form.transaction,
+      car_parking: Number(form.car_parking),
+      furnishing: form.furnishing as PredictionRequest["furnishing"],
+      transaction: form.transaction as PredictionRequest["transaction"],
       ownership: form.ownership,
       facing: form.facing,
+      status: "Unknown",
     };
 
     setLoading(true);
     try {
       const result = await predictPrice(payload);
-      navigate("/result", { state: { prediction: result, inputs: payload } });
+      navigate("/result", { state: { price: result.predicted_price } });
     } catch (err) {
-      setSubmitError(
-        err instanceof ApiError
-          ? err.message
-          : "Something went wrong while estimating the price. Please try again."
-      );
+      setApiError(err instanceof Error ? err.message : "حصل خطأ غير متوقع.");
     } finally {
       setLoading(false);
     }
   }
 
+  let fieldIndex = 0;
+  const stagger = () => ({ "--i": fieldIndex++ } as React.CSSProperties);
+
   return (
-    <form className="valuation-form" onSubmit={handleSubmit} noValidate>
-      <div className="field-grid">
-        <label className="field field--wide">
-          <span className="field__label">City</span>
-          <select
-            className="field__control"
-            value={form.location}
-            onChange={(e) => update("location", e.target.value)}
-          >
-            {sortedLocations.map((loc) => (
-              <option key={loc} value={loc}>
-                {labelForLocation(loc)}
-              </option>
-            ))}
-            <option value="other">{labelForLocation("other")}</option>
-          </select>
-        </label>
+    <form className="card" onSubmit={handleSubmit} noValidate>
+      <div className="form-grid">
+        <div className="field full" style={stagger()}>
+          <label htmlFor="location">الموقع</label>
+          {locations.length > 0 ? (
+            <select
+              id="location"
+              className={errors.location ? "invalid" : ""}
+              value={form.location}
+              onChange={(e) => update("location", e.target.value)}
+            >
+              <option value="">اختار الموقع</option>
+              {locations.map((loc) => (
+                <option key={loc} value={loc}>
+                  {loc}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              id="location"
+              className={errors.location ? "invalid" : ""}
+              placeholder="اكتب اسم الموقع"
+              value={form.location}
+              onChange={(e) => update("location", e.target.value)}
+            />
+          )}
+          {errors.location && <p className="error">{errors.location}</p>}
+        </div>
 
-        <label className="field">
-          <span className="field__label">Carpet area (sqft)</span>
+        <div className="field" style={stagger()}>
+          <label htmlFor="area">المساحة (sqft)</label>
           <input
-            className="field__control"
+            id="area"
             type="number"
-            min="1"
-            step="1"
-            inputMode="numeric"
-            placeholder="e.g. 1200"
-            value={form.carpetArea}
-            onChange={(e) => update("carpetArea", e.target.value)}
-            aria-invalid={Boolean(errors.carpetArea)}
+            min={1}
+            className={errors.carpet_area_sqft ? "invalid" : ""}
+            value={form.carpet_area_sqft}
+            onChange={(e) => update("carpet_area_sqft", e.target.value)}
           />
-          {errors.carpetArea && <span className="field__error">{errors.carpetArea}</span>}
-        </label>
+          {errors.carpet_area_sqft && <p className="error">{errors.carpet_area_sqft}</p>}
+        </div>
 
-        <label className="field">
-          <span className="field__label">Floor number</span>
+        <div className="field" style={stagger()}>
+          <label htmlFor="floor">الدور</label>
           <input
-            className="field__control"
+            id="floor"
             type="number"
-            step="1"
-            placeholder="e.g. 3 (0 = ground)"
-            value={form.floorNum}
-            onChange={(e) => update("floorNum", e.target.value)}
-            aria-invalid={Boolean(errors.floorNum)}
+            className={errors.floor_num ? "invalid" : ""}
+            value={form.floor_num}
+            onChange={(e) => update("floor_num", e.target.value)}
           />
-          {errors.floorNum && <span className="field__error">{errors.floorNum}</span>}
-        </label>
+          {errors.floor_num && <p className="error">{errors.floor_num}</p>}
+        </div>
 
-        <label className="field">
-          <span className="field__label">Bathrooms</span>
+        <div className="field" style={stagger()}>
+          <label htmlFor="bathroom">عدد الحمامات</label>
           <input
-            className="field__control"
+            id="bathroom"
             type="number"
-            min="0"
-            step="1"
+            min={0}
+            className={errors.bathroom ? "invalid" : ""}
             value={form.bathroom}
             onChange={(e) => update("bathroom", e.target.value)}
-            aria-invalid={Boolean(errors.bathroom)}
           />
-          {errors.bathroom && <span className="field__error">{errors.bathroom}</span>}
-        </label>
+          {errors.bathroom && <p className="error">{errors.bathroom}</p>}
+        </div>
 
-        <label className="field">
-          <span className="field__label">Balconies</span>
+        <div className="field" style={stagger()}>
+          <label htmlFor="balcony">عدد البلكونات</label>
           <input
-            className="field__control"
+            id="balcony"
             type="number"
-            min="0"
-            step="1"
+            min={0}
+            className={errors.balcony ? "invalid" : ""}
             value={form.balcony}
             onChange={(e) => update("balcony", e.target.value)}
-            aria-invalid={Boolean(errors.balcony)}
           />
-          {errors.balcony && <span className="field__error">{errors.balcony}</span>}
-        </label>
+          {errors.balcony && <p className="error">{errors.balcony}</p>}
+        </div>
 
-        <label className="field">
-          <span className="field__label">Furnishing</span>
+        <div className="field" style={stagger()}>
+          <label htmlFor="parking">أماكن الجراج</label>
+          <input
+            id="parking"
+            type="number"
+            min={0}
+            className={errors.car_parking ? "invalid" : ""}
+            value={form.car_parking}
+            onChange={(e) => update("car_parking", e.target.value)}
+          />
+          {errors.car_parking && <p className="error">{errors.car_parking}</p>}
+        </div>
+
+        <div className="field" style={stagger()}>
+          <label htmlFor="furnishing">التأثيث</label>
           <select
-            className="field__control"
+            id="furnishing"
             value={form.furnishing}
-            onChange={(e) => update("furnishing", e.target.value as Furnishing)}
+            onChange={(e) => update("furnishing", e.target.value)}
           >
-            {FURNISHING_OPTIONS.map((opt) => (
-              <option key={opt} value={opt}>
-                {opt}
-              </option>
-            ))}
+            <option value="Furnished">مفروشة</option>
+            <option value="Semi-Furnished">نص تأثيث</option>
+            <option value="Unfurnished">من غير تأثيث</option>
           </select>
-        </label>
+        </div>
 
-        <label className="field">
-          <span className="field__label">Transaction type</span>
+        <div className="field" style={stagger()}>
+          <label htmlFor="transaction">نوع المعاملة</label>
           <select
-            className="field__control"
+            id="transaction"
             value={form.transaction}
-            onChange={(e) => update("transaction", e.target.value as Transaction)}
+            onChange={(e) => update("transaction", e.target.value)}
           >
-            {TRANSACTION_OPTIONS.map((opt) => (
-              <option key={opt} value={opt}>
-                {opt}
-              </option>
-            ))}
+            <option value="New Property">عقار جديد</option>
+            <option value="Resale">إعادة بيع</option>
           </select>
-        </label>
+        </div>
 
-        <label className="field">
-          <span className="field__label">Ownership</span>
-          <select
-            className="field__control"
+        <div className="field" style={stagger()}>
+          <label htmlFor="ownership">نوع الملكية</label>
+          <input
+            id="ownership"
             value={form.ownership}
-            onChange={(e) => update("ownership", e.target.value as Ownership)}
-          >
-            {OWNERSHIP_OPTIONS.map((opt) => (
-              <option key={opt} value={opt}>
-                {opt}
-              </option>
-            ))}
-          </select>
-        </label>
+            onChange={(e) => update("ownership", e.target.value)}
+          />
+        </div>
 
-        <label className="field">
-          <span className="field__label">Facing</span>
-          <select
-            className="field__control"
+        <div className="field" style={stagger()}>
+          <label htmlFor="facing">الاتجاه</label>
+          <input
+            id="facing"
             value={form.facing}
-            onChange={(e) => update("facing", e.target.value as Facing)}
-          >
-            {FACING_OPTIONS.map((opt) => (
-              <option key={opt} value={opt}>
-                {opt}
-              </option>
-            ))}
-          </select>
-        </label>
+            onChange={(e) => update("facing", e.target.value)}
+          />
+        </div>
       </div>
 
-      {submitError && (
-        <p className="form-banner form-banner--error" role="alert">
-          {submitError}
-        </p>
-      )}
-
-      <button className="submit-button" type="submit" disabled={loading}>
-        {loading ? "Valuing your property…" : "Estimate value"}
+      <button className="submit-btn" type="submit" disabled={loading}>
+        {loading && <span className="spinner" />}
+        {loading ? "جاري الحساب..." : "احسب السعر المتوقع"}
       </button>
+
+      {apiError && <div className="api-error">{apiError}</div>}
     </form>
   );
 }
